@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>whispr — private chat</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.4.7/peerjs.min.js" crossorigin="anonymous"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0e0d0c; --surface: #1a1916; --surface2: #232119;
+  --border: #2e2c27; --gold: #c9a96e; --gold-dim: #8a7045;
+  --text: #e8e2d8; --text-muted: #7a7469; --text-dim: #4a4843;
+  --sent-bg: #2a2419; --recv-bg: #1e1d1b;
+  --green: #5a9e6e; --red: #c0504a;
+  --radius: 14px; --radius-sm: 8px;
+  --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --serif: Georgia, 'Times New Roman', serif;
+}
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 15px; line-height: 1.5; overflow: hidden; }
+
+#landing { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2rem; }
+.logo { font-family: var(--serif); font-size: 3rem; font-weight: normal; color: var(--gold); letter-spacing: -1px; margin-bottom: 6px; animation: fadeUp 0.6s ease both; }
+.tagline { font-size: 13px; color: var(--text-muted); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 3rem; animation: fadeUp 0.6s 0.1s ease both; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.75rem 2rem; width: 100%; max-width: 420px; animation: fadeUp 0.6s 0.2s ease both; }
+.card-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted); margin-bottom: 10px; }
+.id-box { display: flex; align-items: center; gap: 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 20px; }
+.id-text { flex: 1; font-size: 22px; font-weight: 700; letter-spacing: 0.2em; color: var(--gold); font-family: 'Courier New', monospace; }
+.id-loading { color: var(--text-dim); font-size: 14px; animation: pulse 1.2s ease infinite; font-weight: normal; letter-spacing: 0; }
+.copy-btn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); cursor: pointer; padding: 6px 12px; font-size: 12px; transition: all 0.15s; white-space: nowrap; }
+.copy-btn:hover { background: var(--surface2); color: var(--gold); border-color: var(--gold-dim); }
+.copy-btn.copied { color: var(--green); border-color: var(--green); }
+.divider { display: flex; align-items: center; gap: 12px; margin: 6px 0 18px; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.divider span { font-size: 12px; color: var(--text-dim); }
+.connect-row { display: flex; gap: 10px; }
+input[type="text"] { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); font-size: 18px; font-family: 'Courier New', monospace; letter-spacing: 0.18em; padding: 10px 14px; outline: none; transition: border-color 0.15s; text-transform: uppercase; }
+input[type="text"]::placeholder { color: var(--text-dim); font-family: var(--font); letter-spacing: 0; text-transform: none; font-size: 13px; }
+input[type="text"]:focus { border-color: var(--gold-dim); }
+.btn-primary { background: var(--gold); border: none; border-radius: var(--radius-sm); color: #1a1400; font-size: 14px; font-weight: 600; padding: 10px 20px; cursor: pointer; transition: all 0.15s; white-space: nowrap; }
+.btn-primary:hover { background: #dabb82; }
+.btn-primary:active { transform: scale(0.97); }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); margin-right: 6px; transition: background 0.3s; }
+.status-dot.online { background: var(--green); }
+.status-dot.connecting { background: var(--gold); animation: pulse 0.8s ease infinite; }
+.status-dot.error { background: var(--red); }
+.status-text { font-size: 12px; color: var(--text-muted); margin-top: 14px; text-align: center; }
+.error-msg { color: var(--red); font-size: 12px; margin-top: 10px; min-height: 18px; line-height: 1.4; }
+
+#chat { display: none; flex-direction: column; height: 100vh; }
+.chat-header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.chat-logo { font-family: var(--serif); font-size: 1.2rem; color: var(--gold); }
+.chat-peer { flex: 1; font-size: 13px; color: var(--text-muted); font-family: 'Courier New', monospace; letter-spacing: 0.1em; }
+.disconnect-btn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); cursor: pointer; padding: 5px 10px; font-size: 11px; transition: all 0.15s; }
+.disconnect-btn:hover { border-color: var(--red); color: var(--red); }
+.messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; scroll-behavior: smooth; }
+.messages::-webkit-scrollbar { width: 4px; }
+.messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.msg-group { display: flex; flex-direction: column; gap: 2px; max-width: 70%; }
+.msg-group.sent { align-self: flex-end; align-items: flex-end; }
+.msg-group.recv { align-self: flex-start; align-items: flex-start; }
+.msg-bubble { padding: 9px 13px; border-radius: 14px; font-size: 14px; line-height: 1.45; word-break: break-word; animation: popIn 0.2s ease; }
+.msg-group.sent .msg-bubble { background: var(--sent-bg); border: 1px solid #3a3222; border-bottom-right-radius: 4px; }
+.msg-group.recv .msg-bubble { background: var(--recv-bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.msg-bubble img { max-width: 100%; max-height: 280px; border-radius: 8px; display: block; cursor: pointer; }
+.msg-time { font-size: 10px; color: var(--text-dim); padding: 0 4px; }
+.msg-label { font-size: 10px; color: var(--text-dim); padding: 0 4px; margin-bottom: 2px; }
+.typing-indicator { display: none; align-self: flex-start; padding: 10px 14px; background: var(--recv-bg); border: 1px solid var(--border); border-radius: 14px; border-bottom-left-radius: 4px; gap: 4px; align-items: center; }
+.typing-indicator.visible { display: flex; animation: popIn 0.2s ease; }
+.typing-dot { width: 6px; height: 6px; background: var(--text-muted); border-radius: 50%; animation: typingBounce 1.2s ease infinite; }
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }
+.system-msg { align-self: center; font-size: 11px; color: var(--text-dim); background: var(--surface2); padding: 4px 12px; border-radius: 20px; border: 1px solid var(--border); margin: 4px 0; }
+.input-area { padding: 12px 16px; background: var(--surface); border-top: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-end; flex-shrink: 0; }
+.input-wrap { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 22px; display: flex; align-items: flex-end; padding: 8px 14px; gap: 8px; transition: border-color 0.15s; }
+.input-wrap:focus-within { border-color: var(--gold-dim); }
+#msgInput { flex: 1; background: none; border: none; outline: none; color: var(--text); font-size: 14px; font-family: var(--font); resize: none; max-height: 100px; line-height: 1.5; padding: 0; }
+#msgInput::placeholder { color: var(--text-dim); }
+.attach-btn { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 2px; display: flex; align-items: center; transition: color 0.15s; flex-shrink: 0; margin-bottom: 1px; }
+.attach-btn:hover { color: var(--gold); }
+.send-btn { width: 40px; height: 40px; background: var(--gold); border: none; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0; }
+.send-btn:hover { background: #dabb82; }
+.send-btn:active { transform: scale(0.93); }
+#lightbox { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.88); align-items: center; justify-content: center; z-index: 100; cursor: zoom-out; }
+#lightbox.open { display: flex; }
+#lightbox img { max-width: 90vw; max-height: 90vh; border-radius: 8px; }
+.img-preview-bar { display: none; align-items: center; gap: 10px; padding: 8px 16px; background: var(--surface2); border-top: 1px solid var(--border); }
+.img-preview-bar.visible { display: flex; }
+.img-preview-bar img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; }
+.remove-img { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 20px; padding: 0 6px; line-height: 1; }
+.remove-img:hover { color: var(--red); }
+.img-preview-label { font-size: 12px; color: var(--text-muted); flex: 1; }
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes popIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@keyframes typingBounce { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-5px); } }
+</style>
+</head>
+<body>
+
+<div id="landing">
+  <div class="logo">whispr</div>
+  <div class="tagline">private · direct · peer-to-peer</div>
+  <div class="card">
+    <div class="card-label">Your ID — share this with your friend</div>
+    <div class="id-box">
+      <div class="id-text" id="myId"><span class="id-loading">loading…</span></div>
+      <button class="copy-btn" id="copyBtn" onclick="copyId()" disabled>Copy</button>
+    </div>
+    <div class="divider"><span>enter their ID to connect</span></div>
+    <div class="card-label">Friend's ID</div>
+    <div class="connect-row">
+      <input type="text" id="friendId" placeholder="e.g. AB3K9Z" maxlength="8" autocomplete="off" spellcheck="false" />
+      <button class="btn-primary" id="connectBtn" onclick="connectToPeer()" disabled>Connect</button>
+    </div>
+    <div class="error-msg" id="errorMsg"></div>
+  </div>
+  <div class="status-text">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">initializing…</span>
+  </div>
+</div>
+
+<div id="chat">
+  <div class="chat-header">
+    <div class="chat-logo">whispr</div>
+    <div class="chat-peer" id="chatPeerLabel"></div>
+    <div style="display:flex;align-items:center;gap:6px;margin-right:12px;">
+      <span class="status-dot online"></span>
+      <span style="font-size:12px;color:var(--text-muted)">live</span>
+    </div>
+    <button class="disconnect-btn" onclick="disconnectPeer()">End chat</button>
+  </div>
+  <div class="messages" id="messages">
+    <div class="system-msg" id="connectedMsg"></div>
+  </div>
+  <div class="typing-indicator" id="typingIndicator">
+    <div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div>
+  </div>
+  <div class="img-preview-bar" id="imgPreviewBar">
+    <img id="imgPreviewThumb" src="" alt="" />
+    <span class="img-preview-label">Image ready to send</span>
+    <button class="remove-img" onclick="clearImageSelection()">&#x2715;</button>
+  </div>
+  <div class="input-area">
+    <div class="input-wrap">
+      <button class="attach-btn" title="Attach image" onclick="document.getElementById('fileInput').click()">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <polyline points="21 15 16 10 5 21"/>
+        </svg>
+      </button>
+      <textarea id="msgInput" rows="1" placeholder="Type a message…" onkeydown="handleKey(event)" oninput="autoResize(this); sendTyping()"></textarea>
+    </div>
+    <button class="send-btn" onclick="sendMessage()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="#1a1400" stroke="#1a1400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="22" y1="2" x2="11" y2="13"/>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+      </svg>
+    </button>
+  </div>
+  <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="handleFileSelect(event)" />
+</div>
+
+<div id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="" />
+</div>
+
+<script>
+var peer, conn;
+var myPeerId = null;
+var pendingImageData = null;
+var typingTimer = null;
+var isTyping = false;
+var typingHideTimer = null;
+
+function generateId() {
+  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  var id = '';
+  for (var i = 0; i < 6; i++) {
+    id += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return id;
+}
+
+function setStatus(cls, text) {
+  document.getElementById('statusDot').className = 'status-dot ' + cls;
+  document.getElementById('statusText').textContent = text;
+}
+
+function initPeer(customId) {
+  var id = customId || generateId();
+  peer = new Peer(id, {
+    debug: 0,
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' }
+      ]
+    }
+  });
+
+  peer.on('open', function(openId) {
+    myPeerId = openId;
+    document.getElementById('myId').textContent = openId;
+    document.getElementById('copyBtn').disabled = false;
+    document.getElementById('connectBtn').disabled = false;
+    setStatus('online', 'ready — share your ID above');
+  });
+
+  peer.on('connection', function(c) {
+    conn = c;
+    setupConn(c, false);
+  });
+
+  peer.on('error', function(err) {
+    if (err.type === 'unavailable-id') {
+      peer.destroy();
+      setTimeout(function() { initPeer(generateId()); }, 500);
+      return;
+    }
+    if (err.type === 'peer-unavailable') {
+      showError("Friend's ID not found. Make sure they have the page open and the ID is correct.");
+      document.getElementById('connectBtn').disabled = false;
+      document.getElementById('connectBtn').textContent = 'Connect';
+      setStatus('online', 'ready');
+      return;
+    }
+    setStatus('error', 'error — try refreshing');
+    showError(err.message || err.type);
+    document.getElementById('connectBtn').disabled = false;
+    document.getElementById('connectBtn').textContent = 'Connect';
+  });
+
+  peer.on('disconnected', function() {
+    setStatus('connecting', 'reconnecting…');
+    setTimeout(function() { if (peer && !peer.destroyed) peer.reconnect(); }, 1000);
+  });
+}
+
+function showError(msg) {
+  document.getElementById('errorMsg').textContent = msg;
+}
+
+function connectToPeer() {
+  var raw = document.getElementById('friendId').value.trim().toUpperCase();
+  if (!raw) { showError('Enter your friend\'s ID first.'); return; }
+  if (raw === myPeerId) { showError('That\'s your own ID! Enter your friend\'s.'); return; }
+  showError('');
+  document.getElementById('connectBtn').disabled = true;
+  document.getElementById('connectBtn').textContent = 'Connecting…';
+  setStatus('connecting', 'connecting to ' + raw + '…');
+
+  conn = peer.connect(raw, { reliable: true, serialization: 'json' });
+  setupConn(conn, true);
+}
+
+function setupConn(c, isInitiator) {
+  var tm = setTimeout(function() {
+    if (!c.open) {
+      showError('Timed out. Make sure your friend has the page open, then try again.');
+      document.getElementById('connectBtn').disabled = false;
+      document.getElementById('connectBtn').textContent = 'Connect';
+      setStatus('online', 'ready');
+    }
+  }, 15000);
+
+  c.on('open', function() {
+    clearTimeout(tm);
+    document.getElementById('landing').style.display = 'none';
+    document.getElementById('chat').style.display = 'flex';
+    document.getElementById('chatPeerLabel').textContent = c.peer;
+    document.getElementById('connectedMsg').textContent = isInitiator
+      ? 'Connected to ' + c.peer : c.peer + ' joined the chat';
+    document.getElementById('msgInput').focus();
+  });
+
+  c.on('data', function(data) {
+    if (!data || !data.type) return;
+    if (data.type === 'text') addMessage(data.text, false);
+    else if (data.type === 'image') addImageMessage(data.imageData, false);
+    else if (data.type === 'typing') showTyping();
+    else if (data.type === 'stopTyping') hideTyping();
+  });
+
+  c.on('close', function() {
+    addSystemMsg('Connection ended');
+    var inp = document.getElementById('msgInput');
+    inp.disabled = true;
+    inp.placeholder = 'Chat ended';
+  });
+
+  c.on('error', function(err) {
+    clearTimeout(tm);
+    showError('Connection error. Try again.');
+    document.getElementById('connectBtn').disabled = false;
+    document.getElementById('connectBtn').textContent = 'Connect';
+    setStatus('online', 'ready');
+  });
+}
+
+function sendMessage() {
+  var input = document.getElementById('msgInput');
+  var text = input.value.trim();
+  if (!conn || !conn.open) { showError('Not connected.'); return; }
+
+  if (pendingImageData) {
+    conn.send({ type: 'image', imageData: pendingImageData });
+    addImageMessage(pendingImageData, true);
+    clearImageSelection();
+    if (text) {
+      conn.send({ type: 'text', text: text });
+      addMessage(text, true);
+    }
+    input.value = '';
+    autoResize(input);
+    return;
+  }
+  if (!text) return;
+  conn.send({ type: 'text', text: text });
+  addMessage(text, true);
+  try { conn.send({ type: 'stopTyping' }); } catch(e) {}
+  isTyping = false;
+  input.value = '';
+  autoResize(input);
+  input.focus();
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function addMessage(text, isSent) {
+  hideTyping();
+  var messages = document.getElementById('messages');
+  var group = document.createElement('div');
+  group.className = 'msg-group ' + (isSent ? 'sent' : 'recv');
+  if (!isSent) {
+    var lbl = document.createElement('div');
+    lbl.className = 'msg-label';
+    lbl.textContent = document.getElementById('chatPeerLabel').textContent;
+    group.appendChild(lbl);
+  }
+  var bubble = document.createElement('div');
+  bubble.className = 'msg-bubble';
+  bubble.textContent = text;
+  group.appendChild(bubble);
+  var time = document.createElement('div');
+  time.className = 'msg-time';
+  time.textContent = formatTime();
+  group.appendChild(time);
+  messages.appendChild(group);
+  scrollBottom();
+}
+
+function addImageMessage(imageData, isSent) {
+  hideTyping();
+  var messages = document.getElementById('messages');
+  var group = document.createElement('div');
+  group.className = 'msg-group ' + (isSent ? 'sent' : 'recv');
+  var bubble = document.createElement('div');
+  bubble.className = 'msg-bubble';
+  bubble.style.padding = '5px';
+  var img = document.createElement('img');
+  img.src = imageData;
+  (function(d) { img.onclick = function() { openLightbox(d); }; })(imageData);
+  bubble.appendChild(img);
+  group.appendChild(bubble);
+  var time = document.createElement('div');
+  time.className = 'msg-time';
+  time.textContent = formatTime();
+  group.appendChild(time);
+  messages.appendChild(group);
+  scrollBottom();
+}
+
+function addSystemMsg(text) {
+  var el = document.createElement('div');
+  el.className = 'system-msg';
+  el.textContent = text;
+  document.getElementById('messages').appendChild(el);
+  scrollBottom();
+}
+
+function handleFileSelect(event) {
+  var file = event.target.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var img = new Image();
+    img.onload = function() {
+      var MAX = 900, w = img.width, h = img.height;
+      if (w > MAX) { h = Math.round(h * MAX / w); w = MAX; }
+      if (h > MAX) { w = Math.round(w * MAX / h); h = MAX; }
+      var canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      pendingImageData = canvas.toDataURL('image/jpeg', 0.72);
+      document.getElementById('imgPreviewThumb').src = pendingImageData;
+      document.getElementById('imgPreviewBar').className = 'img-preview-bar visible';
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+function clearImageSelection() {
+  pendingImageData = null;
+  document.getElementById('imgPreviewBar').className = 'img-preview-bar';
+}
+
+function sendTyping() {
+  if (!conn || !conn.open) return;
+  if (!isTyping) {
+    isTyping = true;
+    try { conn.send({ type: 'typing' }); } catch(e) {}
+  }
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(function() {
+    isTyping = false;
+    try { conn.send({ type: 'stopTyping' }); } catch(e) {}
+  }, 2000);
+}
+
+function showTyping() {
+  document.getElementById('typingIndicator').className = 'typing-indicator visible';
+  scrollBottom();
+  clearTimeout(typingHideTimer);
+  typingHideTimer = setTimeout(hideTyping, 4000);
+}
+
+function hideTyping() {
+  document.getElementById('typingIndicator').className = 'typing-indicator';
+}
+
+function disconnectPeer() {
+  if (confirm('End this chat session?')) {
+    if (conn) conn.close();
+    if (peer) peer.destroy();
+    location.reload();
+  }
+}
+
+function copyId() {
+  var btn = document.getElementById('copyBtn');
+  navigator.clipboard.writeText(myPeerId).then(function() {
+    btn.textContent = 'Copied!';
+    btn.className = 'copy-btn copied';
+    setTimeout(function() { btn.textContent = 'Copy'; btn.className = 'copy-btn'; }, 2000);
+  }).catch(function() {
+    var ta = document.createElement('textarea');
+    ta.value = myPeerId;
+    ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    btn.textContent = 'Copied!';
+    setTimeout(function() { btn.textContent = 'Copy'; }, 2000);
+  });
+}
+
+function openLightbox(src) {
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightbox').className = 'open';
+}
+
+function closeLightbox() {
+  document.getElementById('lightbox').className = '';
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 100) + 'px';
+}
+
+function scrollBottom() {
+  var el = document.getElementById('messages');
+  setTimeout(function() { el.scrollTop = el.scrollHeight; }, 50);
+}
+
+function formatTime() {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+window.addEventListener('load', function() {
+  if (typeof Peer === 'undefined') {
+    setStatus('error', 'PeerJS failed to load — check internet connection');
+    showError('Library not loaded. Please refresh.');
+    return;
+  }
+  initPeer();
+});
+
+document.getElementById('friendId').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') connectToPeer();
+});
+</script>
+</body>
+</html>
